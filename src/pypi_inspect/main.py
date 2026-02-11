@@ -35,46 +35,52 @@ class Main:
             description='',
             epilog=''
         )
-        parser.add_argument(
-            '--gh',
-            required=False,
+        subparsers = parser.add_subparsers(
+            dest='command',
+            help='choose one of these subcommands',
         )
-        parser.add_argument(
-            '--gh-clone',
-            required=False,
-        )
-        parser.add_argument(
-            '--gh-clone-no-depth',
-            required=False,
-        )
-        parser.add_argument(
-            '--pypi-projects',
-            action='store_true',
-            # default=False,
-            default=None,
-        )
-        parser.add_argument(
-            '--pypi-project',
-            required=False,
-        )
-        parser.add_argument(
-            '--cache',
-            default=None,
-        )
-        self._args = parser.parse_args()
 
-        # argparse limitation...
-        self._vargs = vars(self._args)
-        print(self._vargs)
-        for key in (
-            'gh',
-            'gh_clone',
-            'gh_clone_no_depth',
-            'pypi_projects',
-            'pypi_project',
-            ):
-            if self._vargs[key] is None:
-                del self._vargs[key]
+        parser_gh = subparsers.add_parser('gh', help='Github')
+        parser_gh.add_argument(
+            '--info',
+            metavar='owner/name',
+            required=False,
+            help='show repository information'
+        )
+        parser_gh.add_argument(
+            '--clone',
+            metavar='owner/name',
+            required=False,
+            help='clone the repository'
+        )
+        parser_gh.add_argument(
+            '--clone0',
+            metavar='owner/name',
+            required=False,
+            help='clone the repository whith depth=1'
+        )
+
+        parser_py = subparsers.add_parser('py', help='PyPI')
+        parser_py.add_argument(
+            '--projects',
+            action='store_true',
+            default=False,
+            help='pull project names'
+        )
+        parser_py.add_argument(
+            '--project',
+            metavar='name',
+            required=False,
+            help='print project information'
+        )
+        parser_py.add_argument(
+            '--cache',
+            metavar='path',
+            default=None,
+            help='provide an offline PyPI cache'
+        )
+
+        self._args = parser.parse_args()
 
     ##############################################
 
@@ -84,58 +90,61 @@ class Main:
     ##############################################
 
     def process_args(self) -> None:
-        for key in self._vargs:
-            if key.startswith('gh'):
-                self.on_gh(key)
-            if key.startswith('pypi'):
-                self.on_pypi(key)
+        match self._args.command:
+            case 'gh':
+                self.on_gh()
+            case 'py':
+                self.on_pypi()
 
     ##############################################
 
-    def on_gh(self, key: str) -> None:
+    def on_gh(self) -> None:
         from pypi_inspect.github import Github
+
         # Fixme: token
         github = Github()
 
-        match key:
-            case 'gh':
-                owner_name = self._args.gh
-                repository = github.repository_info(owner_name)
-                self._console.print(repository)
-                # self._console.print(repository.to_json())
-            case 'gh_clone' | 'gh_clone_no_depth':
-                owner_name = self._vargs[key]
+        args = self._args
+        if args.info:
+            owner_name = args.info
+            repository = github.repository_info(owner_name)
+            self._console.print(repository)
+            # self._console.print(repository.to_json())
+        else:
+            clone = args.clone0 or args.clone
+            if clone:
+                owner_name = clone
                 repository = github.repository_url(owner_name)
                 self._console.print(repository)
-                repository.clone(no_depth=key == 'gh_clone_no_depth')
+                repository.clone(no_depth=args.clone0 is not None)
 
     ##############################################
 
-    def on_pypi(self, key: str) -> None:
+    def on_pypi(self) -> None:
         from pypi_inspect.pypi import PyPI
 
         pypi = PyPI()
 
-        match key:
-            case 'pypi_projects':
-                print(f"Pulling PyPI...")
-                if self._args.cache is not None:
-                    pypi.load(self._args.cache)
-                else:
-                    pypi.pull()
-                print(f"Number of projects: {len(pypi):_}")
-                # pypi.save(cache_path)
-                # for name in pypi:
-                #     print(name)
-                pypi.inspect()
-            case 'pypi_project':
-                project_name = self._vargs[key]
-                project = pypi.pull_project(project_name)
-                # Fixme: very slow fr numpy !!!
-                # console.print(project._data)
-                self._console.print(project.info)
-                self._console.print(Markdown(project.info.description))
-                print(f"Has Github: {project.info.has_github}")
+        args = self._args
+        if args.prjects:
+            print(f"Pulling PyPI...")
+            if self._args.cache is not None:
+                pypi.load(self._args.cache)
+            else:
+                pypi.pull()
+            print(f"Number of projects: {len(pypi):_}")
+            # pypi.save(cache_path)
+            # for name in pypi:
+            #     print(name)
+            pypi.inspect()
+        elif args.project:
+            project_name = args.project
+            project = pypi.pull_project(project_name)
+            # Fixme: very slow fr numpy !!!
+            # console.print(project._data)
+            self._console.print(project.info)
+            self._console.print(Markdown(project.info.description))
+            print(f"Has Github: {project.info.has_github}")
 
 ####################################################################################################
 
