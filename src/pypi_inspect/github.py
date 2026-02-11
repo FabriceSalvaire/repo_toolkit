@@ -17,7 +17,10 @@ This module extends githubkit to convert GraphQL dict to dataclass.
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from pprint import pprint
+from typing import Any, Optional, Protocol, TYPE_CHECKING
+import dataclasses
+import orjson
 import subprocess
 
 # [GitHub GraphQL API documentation - GitHub Docs](https://docs.github.com/en/graphql)
@@ -31,6 +34,9 @@ from . import github_query as Q
 
 ####################################################################################################
 
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
+
 type PathStr = Path | str
 
 ####################################################################################################
@@ -43,7 +49,7 @@ class LicenseInfo:
     ##############################################
 
     @classmethod
-    def from_graphql(cls, data : dict) -> 'Repository':
+    def from_graphql(cls, data : dict) -> 'LicenseInfo':
         return cls(**data)
 
 ####################################################################################################
@@ -56,16 +62,89 @@ class Release:
     ##############################################
 
     @classmethod
-    def from_graphql(cls, data : dict) -> 'Repository':
+    def from_graphql(cls, data : dict) -> 'Release':
         data = fix_keys(data)
         data = to_dataclass_types(cls, data)
+        return cls(**data)
+
+from typing import Protocol
+
+####################################################################################################
+
+class DataclassMixin:
+
+    ##############################################
+
+    def to_json(self: DataclassInstance, **kwargs) -> dict:
+        _ = dataclasses.asdict(self)
+        return orjson.dumps(_, **kwargs)
+
+####################################################################################################
+
+# https://mypy.readthedocs.io/en/latest/more_types.html#mixin-classes
+
+class RepositoryMixinProtocol(Protocol):
+    @property
+    def name(self) -> str: ...
+    @property
+    def url(self) -> str: ...
+
+class RepositoryMixin(DataclassMixin):
+
+    ##############################################
+
+    def clone(
+        self: RepositoryMixinProtocol,
+        path: Optional[PathStr] = None,
+        no_depth: bool = False,
+    ) -> None:
+        if path is None:
+            path = self.name
+        path = Path(path)
+        if path.exists():
+            raise ValueError(f"Path '{path}' exists")
+        cmd = ['git', 'clone']
+        if no_depth:
+            cmd.append('--depth=1')
+        cmd += [
+            self.url,
+            str(path),
+        ]
+        cmd_str = ' '.join(cmd)
+        print(f"Run command: {cmd_str}")
+        subprocess.run(cmd, check=True)
+
+####################################################################################################
+
+@dataclass
+class RepositoryUrl(RepositoryMixin):
+    name_with_owner: str
+    name: str
+    owner: str
+    url: str
+
+    ##############################################
+
+    @classmethod
+    def from_graphql(cls, data : dict) -> 'RepositoryUrl':
+        data = fix_keys(data)
+        new_data = {}
+        for key, value in data.items():
+            match key:
+                case 'owner':
+                    value = value['login']
+            new_data[key] = value
+        # data = to_dataclass_types(cls, new_data)
         return cls(**data)
 
 ####################################################################################################
 
 @dataclass
-class Repository:
+class RepositoryInfo(RepositoryMixin):
+    name_with_owner: str
     name: str
+    owner: str
+    url: str
     is_in_organization: bool
     description: str
     license_info: LicenseInfo
@@ -97,13 +176,15 @@ class Repository:
     ##############################################
 
     @classmethod
-    def from_graphql(cls, data : dict) -> 'Repository':
+    def from_graphql(cls, data : dict) -> 'RepositoryInfo':
         data = fix_keys(data, map={'default_branch_ref': 'default_branch'})
         new_data = {}
         for key, value in data.items():
             match key:
                 case 'default_branch':
                     value = xpath(value, 'target/history/totalCount')
+                case 'owner':
+                    value = value['login']
             match value:
                 case dict():
                     keys = tuple(value.keys())
@@ -113,20 +194,11 @@ class Repository:
         data = to_dataclass_types(cls, new_data)
         return cls(**data)
 
-    ##############################################
-
-    def clone(self, path: PathStr, no_depth: bool = False) -> None:
-        path = Path(path)
-        if path.exists():
-            raise ValueError("Path exists {path}")
-        cmd = ['git', 'clone']
-        if no_depth:
-            cmd.append('--depth=1')
-        subprocess.run(cmd, check=True)
-
 ####################################################################################################
 
 class Github:
+
+    BASE_URL = 'https://github.com/'
 
     ##############################################
 
@@ -143,12 +215,42 @@ class Github:
 
     ##############################################
 
-    def repository(self, name_with_owner: str):
-        owner, name = name_with_owner.split('/')
-        # data: dict[str, Any] = self._gh.graphql(
-        #     Q.REPOSITORY,
-        #     variables={'owner': owner, 'repo': name},
-        # )
-        # data = data['repository']
-        data = Q.REPOSITORY_EXAMPLE
-        return Repository.from_graphql(data)
+    def split_owner_name(self, owner_name: str) -> tuple[str, str]:
+        try:
+            if owner_name.startswith(self.BASE_URL):
+                owner_name = owner_name[len(self.BASE_URL):]
+            owner, name = owner_name.split('/')
+        except ValueError:
+            raise ValueError("Invalid Github repository {owner_name}")
+        return (owner, name)
+
+    ##############################################
+
+    def _repository(self, owner_name: str, query: str) -> dict:
+        owner, name = self.split_owner_name(owner_name)
+        try:
+            data: dict[str, Any] = self._gh.graphql(
+                query,
+                variables={'owner': owner, 'repo': name},
+            )
+        except githubkit.exception.GraphQLFailed as e:   # pyright: ignore [reportAttributeAccessIssue]
+            # GraphQLError
+            message = e.response.errors[0].message
+            raise NameError(message)
+        data = data['repository']
+        # pprint(data)
+        return data
+
+    ##############################################
+
+    def repository_url(self, owner_name: str):
+        # data = Q.REPOSITORY_URL_EXAMPLE
+        data = self._repository(owner_name, Q.REPOSITORY_URL)
+        return RepositoryUrl.from_graphql(data)
+
+    ##############################################
+
+    def repository_info(self, owner_name: str):
+        # data = Q.REPOSITORY_INFO_EXAMPLE
+        data = self._repository(owner_name, Q.REPOSITORY_INFO)
+        return RepositoryInfo.from_graphql(data)

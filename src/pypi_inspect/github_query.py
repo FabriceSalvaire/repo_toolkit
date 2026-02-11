@@ -12,7 +12,12 @@
 
 ####################################################################################################
 
-__all__ = ['REPOSITORY']
+__all__ = [
+    'REPOSITORY_URL',
+    'REPOSITORY_URL_EXAMPLE',
+    'REPOSITORY_INFO',
+    'REPOSITORY_INFO_EXAMPLE',
+]
 
 ####################################################################################################
 
@@ -20,11 +25,29 @@ from .graphql_helper import clean_query
 
 ####################################################################################################
 
-REPOSITORY = clean_query("""
+REPOSITORY_URL = clean_query("""
 query ($owner: String!, $repo: String!) {
   repository(owner: $owner, name: $repo) {
     name
-    # nameWithOwner
+    owner {
+      login
+    }
+    nameWithOwner
+    url
+  }
+}
+""")
+
+
+REPOSITORY_INFO = clean_query("""
+query ($owner: String!, $repo: String!) {
+  repository(owner: $owner, name: $repo) {
+    name
+    owner {
+      login
+    }
+    nameWithOwner
+    url
     isInOrganization
     description
     licenseInfo {
@@ -105,8 +128,18 @@ query ($owner: String!, $repo: String!) {
 }
 """)
 
-REPOSITORY_EXAMPLE = {
-    'name': 'Foo',
+REPOSITORY_URL_EXAMPLE = {
+    'nameWithOwner': 'PyGithub/PyGithub',
+    'owner': {'login': 'PyGithub'},
+    'name': 'PyGithub',
+    'url': 'https://github.com/PyGithub/PyGithub',
+}
+
+REPOSITORY_INFO_EXAMPLE = {
+    'nameWithOwner': 'PyGithub/PyGithub',
+    'owner': {'login': 'PyGithub'},
+    'name': 'PyGithub',
+    'url': 'https://github.com/PyGithub/PyGithub',
     'isInOrganization': True,
     'description': 'Typed interactions with the GitHub API v3',
     'licenseInfo': {'name': 'GNU Lesser General Public License v3.0', 'key': 'lgpl-3.0'},
