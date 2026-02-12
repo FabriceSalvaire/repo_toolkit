@@ -13,6 +13,7 @@ __all__= ['main']
 from pathlib import Path
 import datetime
 import argparse
+import os
 
 from rich.console import Console
 from rich.markdown import Markdown
@@ -21,6 +22,10 @@ from rich.text import Text
 from rich.theme import Theme
 
 from .console import format_number
+
+####################################################################################################
+
+LINESEP = os.linesep
 
 ####################################################################################################
 
@@ -181,18 +186,18 @@ class MainPy(SubMain):
 
     ##############################################
 
-    def project(self) -> None:
+    def project(self, show_documentation: bool = True, show_raw: bool = False) -> None:
         name = self.args.project
         project = self._pypi.pull_project(name)
-        # Fixme: very slow fr numpy !!!
-        # console.print(project._data)
-        self.console.print(project.info)
-        # self.console.print(Markdown(project.info.description))
-        # print(f"Has Github: {project.info.has_github}")
+
+        # TAB_SIZE = 15
+        if show_raw:
+            self.console.print(project.info)
         info = project.info
         self.console.rule()
         self.console.print(f"[pale_green1]{info.name}   [medium_purple]{info.version}")
         self.console.print(f"  [dark_orange3]{info.summary}")
+        # print(f"Has Github: {project.info.has_github}")
         self.console.print()
         URL_TITLES = (
             'homepage',
@@ -210,18 +215,59 @@ class MainPy(SubMain):
             if url is not None:
                 self.console.print(f"  {title:15} {url}")
         self.console.print()
-        self.console.print(f"  Keywords {info.keywords}")
-        self.console.print(f"  Require Python {info.requires_python}")
-        self.console.print(f"  License {info.license_expression}")
-        self.console.print(f"  License {info.license}")
-        self.console.print(f"  Author {info.author}")
-        self.console.print(f"  Author {info.author_email}")
-        self.console.print(f"  Maintainer {info.maintainer}")
-        self.console.print(f"  Maintainer {info.maintainer_email}")
+        # Check if license contains a license... e.g. MIT
+        license = info.license
+        if license and len(license.splitlines()) > 1:
+            license = LINESEP + ' '*4 + license
+        for title, value in (
+            ('Keywords', ', '.join(info.keywords)),
+            ('Require Python', info.requires_python),
+            ('License', license),
+            ('', info.license_expression),
+            ('Author', info.author),
+            ('', info.author_email),
+            # PyPI web page is more complete !
+            ('Maintainer', info.maintainer),
+            ('', info.maintainer_email),
+        ):
+            if value:
+                # Rich email highlight requires <>
+                self.console.print(f"  {title:15} {value}")
+            else:
+                self.console.print(f"  {title:15} [warning]???")
         self.console.print()
         self.console.print("  [info]Classifiers:")
         for _ in info.classifiers:
             self.console.print(f"      {_}")
+
+        if show_documentation:
+            # Fixme:
+            for _ in range(2):
+                self.console.print()
+            _ = info.description
+            is_markdown = False
+            # self.console.print(f"Description format: {info.description_content_type}")
+            # Handle complex type e.g. 'text/markdown; charset=UTF-8; variant=GFM'
+            mime_type = info.description_content_type
+            i = mime_type.find(';')
+            if i != -1:
+                mime_type = mime_type[:i]
+            match mime_type:
+                case 'text/markdown':
+                    is_markdown = True
+                case 'text/x-rst':
+                    self.console.print("[warning]Converted from RST documentation")
+                    self.console.print()
+                    import pypandoc
+                    _ = pypandoc.convert_text(_, 'md', format='rst')
+                    is_markdown = True
+            if is_markdown:
+                # Rich
+                #   convert using markdown-it-py and mdurl
+                #   code-block are highlighted by pygments
+                #   show only title for urls
+                _ = Markdown(_)
+            self.console.print(_)
         self.console.rule()
 
     ##############################################

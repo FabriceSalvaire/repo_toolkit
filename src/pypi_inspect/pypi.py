@@ -7,6 +7,10 @@
 ####################################################################################################
 
 """This module implements PyPI.
+
+- [PyPI Docs](https://docs.pypi.org)
+- [Writing your pyproject.toml - Python Packaging User Guide](https://packaging.python.org/en/latest/guides/writing-pyproject-toml)
+- [PEP 639 – Improving License Clarity with Better Package Metadata | peps.python.org](https://peps.python.org/pep-0639/)
 """
 
 ####################################################################################################
@@ -45,6 +49,7 @@ class ProjectError(NameError):
 
 @dataclass
 class ProjectInfo:
+    # authors is [{name:, email:}]
     author: str
     author_email: str
     bugtrack_url: str
@@ -56,10 +61,11 @@ class ProjectInfo:
     downloads: str
     dynamic: str
     home_page: str
-    keywords: str
-    license: str
+    keywords: tuple['str']
+    license: str   # SPDX license expression
     license_expression: str
     license_files: str
+    # maintainers is [{name:, email:}]
     maintainer: str
     maintainer_email: str
     name: str
@@ -80,9 +86,14 @@ class ProjectInfo:
 
     ##############################################
 
+    # def __post_init__(self):
+    #     self.keywords = [_.strip() for _ in self.keywords.split(',') if _]
+
+    ##############################################
+
     @property
     def urls(self) -> dict[str, str]:
-        urls = {url: title for title, url in self.project_urls.items()}
+        urls = {url: title.lower() for title, url in self.project_urls.items()}
         for attribute in self.URL_ATTRIBUTES:
             url = getattr(self, attribute)
             if url and url not in urls:
@@ -189,7 +200,14 @@ class Project:
 
     def __init__(self, data: dict) -> None:
         self._data = data
-        self.info = ProjectInfo(**data['info'])
+        info = data['info']
+        keywords = info['keywords']
+        if keywords:
+            keywords = tuple(_.strip() for _ in keywords.split(',') if _)
+        else:
+            keywords = []
+        info['keywords'] = keywords
+        self.info = ProjectInfo(**info)
 
 ####################################################################################################
 

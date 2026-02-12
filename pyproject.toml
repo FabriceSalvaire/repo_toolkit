@@ -12,6 +12,7 @@ requires-python = ">=3.13"
 dependencies = [
     "githubkit>=0.14.4",
     "orjson>=3.11.7",
+    "pypandoc>=1.16.2",
     "requests>=2.32.5",
     "rich>=14.3.2",
 ]
