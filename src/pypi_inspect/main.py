@@ -11,10 +11,16 @@ __all__= ['main']
 ####################################################################################################
 
 from pathlib import Path
+import datetime
 import argparse
 
 from rich.console import Console
 from rich.markdown import Markdown
+from rich.style import Style
+from rich.text import Text
+from rich.theme import Theme
+
+from .console import format_number
 
 ####################################################################################################
 
@@ -31,8 +37,8 @@ class Main:
 
     def parse_args(self) -> None:
         parser = argparse.ArgumentParser(
-            prog='',
-            description='',
+            prog='repo-toolkit',
+            description='A Repository Toolkit for Github and PyPI',
             epilog=''
         )
         subparsers = parser.add_subparsers(
@@ -64,8 +70,19 @@ class Main:
         parser_py.add_argument(
             '--projects',
             action='store_true',
-            default=False,
             help='pull project names'
+        )
+        parser_py.add_argument(
+            '--cache',
+            metavar='path',
+            default=None,
+            help='provide an offline PyPI cache'
+        )
+        parser_py.add_argument(
+            '--save-cache',
+            metavar='path',
+            default=None,
+            help='save an offline PyPI cache'
         )
         parser_py.add_argument(
             '--project',
@@ -74,18 +91,32 @@ class Main:
             help='print project information'
         )
         parser_py.add_argument(
-            '--cache',
-            metavar='path',
-            default=None,
-            help='provide an offline PyPI cache'
+            '--search',
+            metavar='name',
+            required=False,
+            help='search project by name information'
+        )
+        parser_py.add_argument(
+            '--inspect',
+            action='store_true',
+            help='inspect projects'
         )
 
+        self._parser = parser
         self._args = parser.parse_args()
 
     ##############################################
 
     def init_console(self) -> None:
-        self._console = Console()
+        # https://rich.readthedocs.io/en/stable/appendix/colors.html#appendix-colors
+        custom_theme = Theme({
+            'info': 'bright_blue',
+            'file': 'spring_green3',
+            'warning': 'salmon1 bold',
+            'error': 'deep_pink2',
+            'data': 'chartreuse1',
+        })
+        self._console = Console(theme=custom_theme)
 
     ##############################################
 
@@ -95,6 +126,8 @@ class Main:
                 self.on_gh()
             case 'py':
                 self.on_pypi()
+            case None:
+                self._parser.print_usage()
 
     ##############################################
 
@@ -126,20 +159,40 @@ class Main:
         pypi = PyPI()
 
         args = self._args
-        if args.prjects:
-            print(f"Pulling PyPI...")
+        if args.projects or args.search:
             if self._args.cache is not None:
                 pypi.load(self._args.cache)
             else:
-                pypi.pull()
-            print(f"Number of projects: {len(pypi):_}")
-            # pypi.save(cache_path)
-            # for name in pypi:
-            #     print(name)
-            pypi.inspect()
+                with self._console.status("[info]Pulling PyPI..."):
+                    pypi.pull()
+                if args.save_cache:
+                    self._console.print(f"Save {args.save_path}")
+                    pypi.save(args.save_path)
+            _ = format_number(len(pypi))
+            now = datetime.datetime.now()
+            self._console.print(f"[info]PyPI has [data]{_}[/] projects on [data]{now}")
+            if args.search:
+                pattern = args.search
+                matches = [name for name in pypi if pattern in name]
+                _ = format_number(len(matches))
+                self._console.print(f"[info]Found [data]{_}[/] projects matching pattern [data]{pattern}")
+                for name in matches[:500]:
+                    self._console.print()
+                    self._console.rule()
+                    project = pypi.pull_project(name)
+                    # self._console.print(project.info)
+                    info = project.info
+                    self._console.print(f"[pale_green1]{info.name}   [medium_purple]{info.version}")
+                    self._console.print(f"  [dark_orange3]{info.summary}")
+                    # sort by version
+                    # theme config file
+                    # remove None / Add your description here
+                    # KeyError: 'info'
+            if args.inspect:
+                pypi.inspect()
         elif args.project:
-            project_name = args.project
-            project = pypi.pull_project(project_name)
+            name = args.project
+            project = pypi.pull_project(name)
             # Fixme: very slow fr numpy !!!
             # console.print(project._data)
             self._console.print(project.info)

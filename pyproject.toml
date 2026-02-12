@@ -12,15 +12,14 @@ requires-python = ">=3.13"
 dependencies = [
     "githubkit>=0.14.4",
     "orjson>=3.11.7",
-    "pygithub>=2.8.1",
     "requests>=2.32.5",
     "rich>=14.3.2",
 ]
 authors = [
-  {name = "Fabrice Salvaire", email = ""},
+    {name = "Fabrice Salvaire", email = ""},
 ]
 maintainers = [
-  {name = "Fabrice Salvaire Cannon", email = ""}
+    {name = "Fabrice Salvaire Cannon", email = ""}
 ]
 description = "..."
 readme = "README.md"
@@ -28,10 +27,10 @@ license = "AGPL-3.0-or-later"
 license-files = ["LICEN[CS]E*"]
 keywords = ["pypi"]
 classifiers = [
-  "Development Status :: 5 - Production/Stable",
-  "Intended Audience :: Developers",
-  "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.14",
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.14",
 ]
 
 [project.urls]
@@ -44,6 +43,7 @@ Changelog = "https://github.com/.../.../blob/master/CHANGELOG.md"
 [dependency-groups]
 dev = [
     "pyright>=1.1.408",
+    "ty>=0.0.16",
 ]
 
 [project.scripts]
