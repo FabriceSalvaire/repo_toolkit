@@ -41,31 +41,71 @@ class Main:
             description='A Repository Toolkit for Github and PyPI',
             epilog=''
         )
+
         subparsers = parser.add_subparsers(
             dest='command',
             help='choose one of these subcommands',
         )
+        for _ in (
+            MainGh,
+            MainPy,
+        ):
+            _.subparser(subparsers)
 
-        parser_gh = subparsers.add_parser('gh', help='Github')
-        parser_gh.add_argument(
-            '--info',
-            metavar='owner/name',
-            required=False,
-            help='show repository information'
-        )
-        parser_gh.add_argument(
-            '--clone',
-            metavar='owner/name',
-            required=False,
-            help='clone the repository'
-        )
-        parser_gh.add_argument(
-            '--clone0',
-            metavar='owner/name',
-            required=False,
-            help='clone the repository whith depth=1'
-        )
+        self._parser = parser
+        self.args = parser.parse_args()
 
+    ##############################################
+
+    def init_console(self) -> None:
+        # https://rich.readthedocs.io/en/stable/appendix/colors.html#appendix-colors
+        custom_theme = Theme({
+            'info': 'bright_blue',
+            'file': 'spring_green3',
+            'warning': 'salmon1 bold',
+            'error': 'deep_pink2',
+            'data': 'chartreuse1',
+        })
+        self.console = Console(theme=custom_theme)
+
+    ##############################################
+
+    def process_args(self) -> None:
+        match self.args.command:
+            case 'gh':
+                MainGh(self)
+            case 'py':
+                MainPy(self)
+            case None:
+                self._parser.print_usage()
+
+####################################################################################################
+
+class SubMain:
+
+    ##############################################
+
+    def __init__(self, main: Main) -> None:
+        self._main = main
+
+    ##############################################
+
+    @property
+    def args(self) -> argparse.Namespace:
+        return self._main.args
+
+    @property
+    def console(self) -> Console:
+        return self._main.console
+
+####################################################################################################
+
+class MainPy(SubMain):
+
+    ##############################################
+
+    @classmethod
+    def subparser(cls, subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
         parser_py = subparsers.add_parser('py', help='PyPI')
         parser_py.add_argument(
             '--projects',
@@ -101,103 +141,123 @@ class Main:
             action='store_true',
             help='inspect projects'
         )
-
-        self._parser = parser
-        self._args = parser.parse_args()
+        return parser_py
 
     ##############################################
 
-    def init_console(self) -> None:
-        # https://rich.readthedocs.io/en/stable/appendix/colors.html#appendix-colors
-        custom_theme = Theme({
-            'info': 'bright_blue',
-            'file': 'spring_green3',
-            'warning': 'salmon1 bold',
-            'error': 'deep_pink2',
-            'data': 'chartreuse1',
-        })
-        self._console = Console(theme=custom_theme)
+    def __init__(self, main: Main) -> None:
+        super().__init__(main)
+
+        from pypi_inspect.pypi import PyPI
+        self._pypi = PyPI()
+
+        args = self.args
+        if args.projects or args.search:
+            self.load_projects()
+            if args.search:
+                self.search()
+            if args.inspect:
+                self._pypi.inspect()
+        elif args.project:
+            self.project()
 
     ##############################################
 
-    def process_args(self) -> None:
-        match self._args.command:
-            case 'gh':
-                self.on_gh()
-            case 'py':
-                self.on_pypi()
-            case None:
-                self._parser.print_usage()
+    def load_projects(self) -> None:
+        args = self.args
+        if args.cache is not None:
+            self._pypi.load(args.cache)
+        else:
+            with self.console.status("[info]Pulling PyPI..."):
+                self._pypi.pull()
+            if args.save_cache:
+                self.console.print(f"Save {args.save_path}")
+                self._pypi.save(args.save_path)
+
+        _ = format_number(len(self._pypi))
+        now = datetime.datetime.now()
+        self.console.print(f"[info]PyPI has [data]{_}[/] projects on [data]{now}")
 
     ##############################################
 
-    def on_gh(self) -> None:
+    def project(self) -> None:
+        name = self.args.project
+        project = self._pypi.pull_project(name)
+        # Fixme: very slow fr numpy !!!
+        # console.print(project._data)
+        self.console.print(project.info)
+        self.console.print(Markdown(project.info.description))
+        print(f"Has Github: {project.info.has_github}")
+
+    ##############################################
+
+    def search(self) -> None:
+        pattern = self.args.search
+        matches = [name for name in self._pypi if pattern in name]
+        _ = format_number(len(matches))
+        self.console.print(f"[info]Found [data]{_}[/] projects matching pattern [data]{pattern}")
+        for name in matches[:500]:
+            self.console.print()
+            self.console.rule()
+            project = self._pypi.pull_project(name)
+            # self.console.print(project.info)
+            info = project.info
+            self.console.print(f"[pale_green1]{info.name}   [medium_purple]{info.version}")
+            self.console.print(f"  [dark_orange3]{info.summary}")
+            # sort by version
+            # theme config file
+            # remove None / Add your description here
+            # KeyError: 'info'
+
+####################################################################################################
+
+class MainGh(SubMain):
+
+    @classmethod
+    def subparser(cls, subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
+        parser_gh = subparsers.add_parser('gh', help='Github')
+        parser_gh.add_argument(
+            '--info',
+            metavar='owner/name',
+            required=False,
+            help='show repository information'
+        )
+        parser_gh.add_argument(
+            '--clone',
+            metavar='owner/name',
+            required=False,
+            help='clone the repository'
+        )
+        parser_gh.add_argument(
+            '--clone0',
+            metavar='owner/name',
+            required=False,
+            help='clone the repository whith depth=1'
+        )
+        return parser_gh
+
+    ##############################################
+
+    def __init__(self, main: Main) -> None:
+        super().__init__(main)
+
         from pypi_inspect.github import Github
-
         # Fixme: token
         github = Github()
 
-        args = self._args
+        args = self.args
         if args.info:
             owner_name = args.info
             repository = github.repository_info(owner_name)
-            self._console.print(repository)
-            # self._console.print(repository.to_json())
+            self.console.print(repository)
+            # self.console.print(repository.to_json())
         else:
             clone = args.clone0 or args.clone
             if clone:
                 owner_name = clone
                 repository = github.repository_url(owner_name)
-                self._console.print(repository)
+                self.console.print(repository)
                 repository.clone(no_depth=args.clone0 is not None)
-
-    ##############################################
-
-    def on_pypi(self) -> None:
-        from pypi_inspect.pypi import PyPI
-
-        pypi = PyPI()
-
-        args = self._args
-        if args.projects or args.search:
-            if self._args.cache is not None:
-                pypi.load(self._args.cache)
-            else:
-                with self._console.status("[info]Pulling PyPI..."):
-                    pypi.pull()
-                if args.save_cache:
-                    self._console.print(f"Save {args.save_path}")
-                    pypi.save(args.save_path)
-            _ = format_number(len(pypi))
-            now = datetime.datetime.now()
-            self._console.print(f"[info]PyPI has [data]{_}[/] projects on [data]{now}")
-            if args.search:
-                pattern = args.search
-                matches = [name for name in pypi if pattern in name]
-                _ = format_number(len(matches))
-                self._console.print(f"[info]Found [data]{_}[/] projects matching pattern [data]{pattern}")
-                for name in matches[:500]:
-                    self._console.print()
-                    self._console.rule()
-                    project = pypi.pull_project(name)
-                    # self._console.print(project.info)
-                    info = project.info
-                    self._console.print(f"[pale_green1]{info.name}   [medium_purple]{info.version}")
-                    self._console.print(f"  [dark_orange3]{info.summary}")
-                    # sort by version
-                    # theme config file
-                    # remove None / Add your description here
-                    # KeyError: 'info'
-            if args.inspect:
-                pypi.inspect()
-        elif args.project:
-            name = args.project
-            project = pypi.pull_project(name)
-            # Fixme: very slow fr numpy !!!
-            # console.print(project._data)
-            self._console.print(project.info)
-            self._console.print(Markdown(project.info.description))
-            print(f"Has Github: {project.info.has_github}")
 
 ####################################################################################################
 
