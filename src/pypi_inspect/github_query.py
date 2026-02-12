@@ -6,7 +6,7 @@
 #
 ####################################################################################################
 
-"""Module to store Graphql queries.
+"""Module to store Github Graphql queries.
 
 """
 

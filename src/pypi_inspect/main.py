@@ -148,8 +148,9 @@ class MainPy(SubMain):
     def __init__(self, main: Main) -> None:
         super().__init__(main)
 
-        from pypi_inspect.pypi import PyPI
-        self._pypi = PyPI()
+        from pypi_inspect import pypi
+        self._pypi_module = pypi
+        self._pypi = pypi.PyPI()
 
         args = self.args
         if args.projects or args.search:
@@ -186,28 +187,67 @@ class MainPy(SubMain):
         # Fixme: very slow fr numpy !!!
         # console.print(project._data)
         self.console.print(project.info)
-        self.console.print(Markdown(project.info.description))
-        print(f"Has Github: {project.info.has_github}")
+        # self.console.print(Markdown(project.info.description))
+        # print(f"Has Github: {project.info.has_github}")
+        info = project.info
+        self.console.rule()
+        self.console.print(f"[pale_green1]{info.name}   [medium_purple]{info.version}")
+        self.console.print(f"  [dark_orange3]{info.summary}")
+        self.console.print()
+        URL_TITLES = (
+            'homepage',
+            'documentation',
+            'release notes',
+            'source',
+            'tracker',
+            'package',
+            'release',
+            # 'download',
+        )
+        urls = info.urls
+        for title in URL_TITLES:
+            url = urls.get(title)
+            if url is not None:
+                self.console.print(f"  {title:15} {url}")
+        self.console.print()
+        self.console.print(f"  Keywords {info.keywords}")
+        self.console.print(f"  Require Python {info.requires_python}")
+        self.console.print(f"  License {info.license_expression}")
+        self.console.print(f"  License {info.license}")
+        self.console.print(f"  Author {info.author}")
+        self.console.print(f"  Author {info.author_email}")
+        self.console.print(f"  Maintainer {info.maintainer}")
+        self.console.print(f"  Maintainer {info.maintainer_email}")
+        self.console.print()
+        self.console.print("  [info]Classifiers:")
+        for _ in info.classifiers:
+            self.console.print(f"      {_}")
+        self.console.rule()
 
     ##############################################
 
     def search(self) -> None:
+        # from pypi_inspect.pypi import ProjectError
         pattern = self.args.search
         matches = [name for name in self._pypi if pattern in name]
         _ = format_number(len(matches))
         self.console.print(f"[info]Found [data]{_}[/] projects matching pattern [data]{pattern}")
         for name in matches[:500]:
-            self.console.print()
-            self.console.rule()
-            project = self._pypi.pull_project(name)
-            # self.console.print(project.info)
-            info = project.info
-            self.console.print(f"[pale_green1]{info.name}   [medium_purple]{info.version}")
-            self.console.print(f"  [dark_orange3]{info.summary}")
-            # sort by version
-            # theme config file
-            # remove None / Add your description here
-            # KeyError: 'info'
+            try:
+                project = self._pypi.pull_project(name)
+                self.console.print()
+                self.console.rule()
+                # self.console.print(project.info)
+                info = project.info
+                self.console.print(f"[pale_green1]{info.name}   [medium_purple]{info.version}")
+                self.console.print(f"  [dark_orange3]{info.summary}")
+                # sort by version
+                # theme config file
+                # remove None / Add your description here
+                # KeyError: 'info'
+            except self._pypi_module.ProjectError as e:
+                # project was probably deleted from PyPI
+                pass
 
 ####################################################################################################
 

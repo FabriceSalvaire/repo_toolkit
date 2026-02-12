@@ -6,13 +6,20 @@
 #
 ####################################################################################################
 
-__all__ = ['PyPI']
+"""This module implements PyPI.
+"""
+
+####################################################################################################
+
+__all__ = ['PyPI', 'ProjectError']
 
 ####################################################################################################
 
 from dataclasses import dataclass
 from pathlib import Path
+from pprint import pprint
 from typing import Iterator, Generator
+import dataclasses
 import json
 
 import requests
@@ -28,6 +35,11 @@ def join_char(star: str, stop: str, with_upper: bool = False) -> str:
     if with_upper:
         return _ + _.upper()
     return _
+
+####################################################################################################
+
+class ProjectError(NameError):
+    pass
 
 ####################################################################################################
 
@@ -54,7 +66,7 @@ class ProjectInfo:
     package_url: str
     platform: str
     project_url: str
-    project_urls: str
+    project_urls: dict[str, str]
     provides_extra: str
     release_url: str
     requires_dist: str
@@ -63,6 +75,19 @@ class ProjectInfo:
     version: str
     yanked: bool
     yanked_reason: str
+
+    URL_ATTRIBUTES = ['home_page']   # completed after class definition
+
+    ##############################################
+
+    @property
+    def urls(self) -> dict[str, str]:
+        urls = {url: title for title, url in self.project_urls.items()}
+        for attribute in self.URL_ATTRIBUTES:
+            url = getattr(self, attribute)
+            if url and url not in urls:
+                urls[url] = attribute.replace('_url', '')
+        return {title: url for url, title in urls.items()}
 
     ##############################################
 
@@ -76,6 +101,10 @@ class ProjectInfo:
             if match_github(url):
                 return True
         return False
+
+
+# Complete
+ProjectInfo.URL_ATTRIBUTES += [_.name for _ in dataclasses.fields(ProjectInfo) if _.name.endswith('_url')]
 
 ####################################################################################################
 
@@ -218,6 +247,9 @@ class PyPI:
             f'{self.PYPI_URL}/pypi/{name}/json',
         )
         data = req.json()
+        message = data.get('message')
+        if message is not None:
+            raise ProjectError(message)
         _ = Project(data)
         return _
 
