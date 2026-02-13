@@ -9,8 +9,9 @@
 """This module implements PyPI.
 
 - [PyPI Docs](https://docs.pypi.org)
+- [Core metadata specifications - Python Packaging User Guide](https://packaging.python.org/en/latest/specifications/core-metadata)
 - [Writing your pyproject.toml - Python Packaging User Guide](https://packaging.python.org/en/latest/guides/writing-pyproject-toml)
-- [PEP 639 – Improving License Clarity with Better Package Metadata | peps.python.org](https://peps.python.org/pep-0639/)
+- [PEP 639 – Improving License Clarity with Better Package Metadata | peps.python.org](https://peps.python.org/pep-0639)
 """
 
 ####################################################################################################
@@ -26,7 +27,10 @@ from typing import Iterator, Generator
 import dataclasses
 import json
 
+import orjson
 import requests
+
+from .dataclass_helper import DataclassMixin
 
 ####################################################################################################
 
@@ -48,7 +52,7 @@ class ProjectError(NameError):
 ####################################################################################################
 
 @dataclass
-class ProjectInfo:
+class ProjectMetadata(DataclassMixin):
     # authors is [{name:, email:}]
     author: str
     author_email: str
@@ -115,7 +119,7 @@ class ProjectInfo:
 
 
 # Complete
-ProjectInfo.URL_ATTRIBUTES += [_.name for _ in dataclasses.fields(ProjectInfo) if _.name.endswith('_url')]
+ProjectMetadata.URL_ATTRIBUTES += [_.name for _ in dataclasses.fields(ProjectMetadata) if _.name.endswith('_url')]
 
 ####################################################################################################
 
@@ -201,13 +205,14 @@ class Project:
     def __init__(self, data: dict) -> None:
         self._data = data
         info = data['info']
+        # Fixme: dataclasses...
         keywords = info['keywords']
         if keywords:
             keywords = tuple(_.strip() for _ in keywords.split(',') if _)
         else:
             keywords = []
         info['keywords'] = keywords
-        self.info = ProjectInfo(**info)
+        self.info = ProjectMetadata(**info)
 
 ####################################################################################################
 
@@ -296,7 +301,7 @@ class PyPI:
             # raise ValueError()
             print(f"Error: file exists {path}")
             return
-        _ = json.dumps(data)
+        _ = orjson.dumps(data)
         print(f"Write {path}")
         path.write_text(_)
 
@@ -306,7 +311,7 @@ class PyPI:
         path = Path(path)
         print(f"Load {path}")
         _ = path.read_text()
-        data = json.loads(_)
+        data = orjson.loads(_)
         self._projects = data['projects']
 
     ##############################################

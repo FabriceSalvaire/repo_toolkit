@@ -1,9 +1,19 @@
+#!/usr/bin/env python
+# PYTHON_ARGCOMPLETE_OK
+
 ####################################################################################################
 #
 # pypi_inspect — 
 # Copyright (C) 2026 Fabrice SALVAIRE
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
+####################################################################################################
+
+"""This modules implements main entry point.
+
+To setup Shell completion read [kislyuk/argcomplete](https://github.com/kislyuk/argcomplete).
+"""
+
 ####################################################################################################
 
 __all__= ['main']
@@ -14,6 +24,8 @@ from pathlib import Path
 import datetime
 import argparse
 import os
+
+import argcomplete
 
 from rich.console import Console
 from rich.markdown import Markdown
@@ -57,6 +69,7 @@ class Main:
         ):
             _.subparser(subparsers)
 
+        argcomplete.autocomplete(parser)
         self._parser = parser
         self.args = parser.parse_args()
 
@@ -165,7 +178,7 @@ class MainPy(SubMain):
             if args.inspect:
                 self._pypi.inspect()
         elif args.project:
-            self.project()
+            self.project(show_documentation=True, show_raw=True)
 
     ##############################################
 
@@ -193,6 +206,8 @@ class MainPy(SubMain):
         # TAB_SIZE = 15
         if show_raw:
             self.console.print(project.info)
+        self.console.print(project.info.to_dict())
+        # self.console.print(project.info.to_json())
         info = project.info
         self.console.rule()
         self.console.print(f"[pale_green1]{info.name}   [medium_purple]{info.version}")

@@ -88,6 +88,8 @@ def fix_keys(data: dict, map: Optional[dict[str, str]] = None) -> dict:
         new_data[key] = value
     return new_data
 
+####################################################################################################
+
 def to_dataclass_types(cls: object, data: dict) -> dict:
     """Convert the values of a dict for the corresponding fields of the dataclass `cls`"""
     fields = dataclasses.fields(cls)   # pyright: ignore [reportArgumentType]

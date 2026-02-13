@@ -10,7 +10,16 @@
 
 This module extends githubkit to convert GraphQL dict to dataclass.
 
+Note: Pydantic is just more elaborated than dataclasses, but it
+doesn't implement a magic tool to implement a custom mapping between
+the API JSON and the Python class.
+
 """
+
+# Fixme: check Pydantic versus dataclasses
+#   Pydantic is a githubkit dependency
+#   datetime is automatic
+#   and ???
 
 ####################################################################################################
 
@@ -19,8 +28,6 @@ from datetime import datetime
 from pathlib import Path
 from pprint import pprint
 from typing import Any, Optional, Protocol, TYPE_CHECKING
-import dataclasses
-import orjson
 import subprocess
 
 # [GitHub GraphQL API documentation - GitHub Docs](https://docs.github.com/en/graphql)
@@ -29,13 +36,11 @@ import subprocess
 # [yanyongyu/githubkit: The modern, all-batteries-included GitHub SDK for Python, including rest api, graphql, webhooks, like octokit!](https://github.com/yanyongyu/githubkit)
 import githubkit
 
+from .dataclass_helper import DataclassMixin
 from .graphql_helper import xpath, to_dataclass_types, fix_keys
 from . import github_query as Q
 
 ####################################################################################################
-
-if TYPE_CHECKING:
-    from _typeshed import DataclassInstance
 
 type PathStr = Path | str
 
@@ -47,6 +52,9 @@ class LicenseInfo:
     key: str
 
     ##############################################
+
+    # Fixme: dunder __from_graphql__ ???
+    #   this is default one
 
     @classmethod
     def from_graphql(cls, data : dict) -> 'LicenseInfo':
@@ -68,16 +76,6 @@ class Release:
         return cls(**data)
 
 from typing import Protocol
-
-####################################################################################################
-
-class DataclassMixin:
-
-    ##############################################
-
-    def to_json(self: DataclassInstance, **kwargs) -> dict:
-        _ = dataclasses.asdict(self)
-        return orjson.dumps(_, **kwargs)
 
 ####################################################################################################
 
