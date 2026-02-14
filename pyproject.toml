@@ -13,6 +13,7 @@ dependencies = [
     "argcomplete>=3.6.3",
     "githubkit>=0.14.4",
     "google-cloud-bigquery>=3.40.1",
+    "lz4>=4.4.5",
     "orjson>=3.11.7",
     "pypandoc>=1.16.2",
     "requests>=2.32.5",

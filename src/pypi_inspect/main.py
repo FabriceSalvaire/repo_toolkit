@@ -16,11 +16,12 @@ To setup Shell completion read [kislyuk/argcomplete](https://github.com/kislyuk/
 
 ####################################################################################################
 
-__all__= ['main']
+__all__ = ['main']
 
 ####################################################################################################
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 import datetime
 import argparse
 import os
@@ -36,6 +37,9 @@ from rich.theme import Theme
 from .console import format_number
 from .timer import TimerCM
 
+if TYPE_CHECKING:
+    from .cache import SqlitePyPICache
+
 ####################################################################################################
 
 LINESEP = os.linesep
@@ -49,6 +53,7 @@ class Main:
     def __init__(self) -> None:
         self.parse_args()
         self.init_console()
+        self.init_cache()
         self.process_args()
 
     ##############################################
@@ -89,6 +94,14 @@ class Main:
 
     ##############################################
 
+    def init_cache(self) -> None:
+        from .cache import SqlitePyPICache
+        _ = self.args.cache_path
+        self.console.print(f"[info]Use cache [data]{_}")
+        self._cache = SqlitePyPICache(_)
+
+    ##############################################
+
     def process_args(self) -> None:
         match self.args.command:
             case 'gh':
@@ -117,6 +130,10 @@ class SubMain:
     def console(self) -> Console:
         return self._main.console
 
+    @property
+    def cache(self) -> SqlitePyPICache:
+        return self._main._cache
+
 ####################################################################################################
 
 class MainPy(SubMain):
@@ -136,13 +153,13 @@ class MainPy(SubMain):
             metavar='path',
             dest='cache_path',
             type=Path,
-            default=None,
-            help='provide an offline PyPI cache'
+            default='pypi-cache.db',
+            help='offline PyPI cache path'
         )
         parser_py.add_argument(
-            '--save-cache',
+            '--refresh',
             action='store_true',
-            help='save the offline PyPI cache'
+            help='refresh PyPI cache'
         )
         parser_py.add_argument(
             '--project',
@@ -168,9 +185,9 @@ class MainPy(SubMain):
     def __init__(self, main: Main) -> None:
         super().__init__(main)
 
-        from pypi_inspect import pypi
+        from . import pypi
         self._pypi_module = pypi
-        self._pypi = pypi.PyPI()
+        self._pypi = pypi.PyPI(self.cache)
 
         args = self.args
         if args.projects or args.search:
@@ -185,32 +202,21 @@ class MainPy(SubMain):
     ##############################################
 
     def load_projects(self) -> None:
-        import orjson
-        from .cache import SqlitePyPICache
-
-        self._pypi.load('pypi-cache.json')
-
         args = self.args
-        if False and args.cache_path is not None:
-            self._pypi.load(args.cache_path)
+        if not (args.refresh or self.cache.is_created):
+            self._pypi.load()
         else:
-            # with TimerCM() as timer:   # ~ 2 - 3 s
-            #     with self.console.status("[info]Pulling PyPI..."):
-            #         self._pypi.pull()
-            # self.console.print(f"[info]Pulled PyPI in {timer.delta_s:.1f} s")
-            if args.save_cache:
-                self.console.print(f"Save {args.cache_path}")
-                with TimerCM() as timer:
-                    # self._pypi.save(args.cache_path)   # ~ 100 ms
-                    cache = SqlitePyPICache(args.cache_path)
-                    # _ = orjson.dumps(sorted(self._pypi))
-                    _ = '/'.join(sorted(self._pypi)).encode('ascii')
-                    cache.store_key('pypi_projects', _)
-                    self.console.print(f"[info]Saved PyPI data in {timer.delta_s:.1f} s")
+            with TimerCM() as timer:   # ~ 2 - 3 s
+                with self.console.status("[info]Pulling PyPI..."):
+                    self._pypi.pull()
+            self.console.print(f"[info]Pulled PyPI in {timer.delta_s:.1f} s")
+            with TimerCM() as timer:
+                self._pypi.save()
+                self.console.print(f"[info]Saved PyPI project names in {timer.delta_s:.1f} s")
 
-        _ = format_number(len(self._pypi))
-        now = datetime.datetime.now()
-        self.console.print(f"[info]PyPI has [data]{_}[/] projects on [data]{now}")
+        number = format_number(len(self._pypi))
+        date = self._pypi.projects_date
+        self.console.print(f"[info]PyPI has [data]{number}[/] projects on [data]{date}")
 
     ##############################################
 
@@ -221,8 +227,9 @@ class MainPy(SubMain):
         # TAB_SIZE = 15
         if show_raw:
             self.console.print(project.info)
-        self.console.print(project.info.to_dict())
+        # self.console.print(project.info.to_dict())
         # self.console.print(project.info.to_json())
+        self.console.print(project.info.__to_ojson__())
         info = project.info
         self.console.rule()
         self.console.print(f"[pale_green1]{info.name}   [medium_purple]{info.version}")

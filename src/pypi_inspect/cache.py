@@ -15,13 +15,14 @@
 
 ####################################################################################################
 
-__all__ = ['']
+__all__ = ['SqlitePyPICache']
 
 ####################################################################################################
 
 from pathlib import Path
-import datetime
+from datetime import datetime
 import sqlite3
+import time
 
 import orjson
 
@@ -49,8 +50,15 @@ class SqlitePyPICache:
 
     ##############################################
 
+    @property
+    def is_created(self) -> bool:
+        return self._created
+
+    ##############################################
+
     def _execute(self, *args) -> None:
-        self._connection.execute(*args)
+        # self._connection.execute(*args)
+        self._cursor.execute(*args)
 
     def _commit(self) -> None:
         self._connection.commit()
@@ -66,9 +74,10 @@ class SqlitePyPICache:
         # BLOB of data
 
         # Fixme: constraints
+        print("Create tables")
         CREATE_QUERIES = (
-            'CREATE TABLE IF NOT EXISTS kwarg (name TEXT, date TEXT, value BLOB)',
-            'CREATE TABLE IF NOT EXISTS projects (name TEXT, date TEXT, metdata BLOB)',
+            'CREATE TABLE IF NOT EXISTS keys (name TEXT, date INTEGER, value BLOB)',
+            'CREATE TABLE IF NOT EXISTS projects (name TEXT, date INTEGER, metdata BLOB)',
             'CREATE VIRTUAL TABLE IF NOT EXISTS projects_fts USING fts5(name, description)',
         )
         for _ in CREATE_QUERIES:
@@ -83,15 +92,26 @@ class SqlitePyPICache:
     ##############################################
 
     @property
-    def now(self) -> str:
-        return datetime.datetime.now(tz=datetime.UTC).isoformat()
+    def now(self) -> int:
+        # datetime.datetime.now(tz=datetime.UTC).isoformat()
+        # Return the time in seconds since the epoch
+        return round(time.time())
 
     ##############################################
 
     def store_key(self, name: str, value: bytes) -> None:
         now = self.now
-        self._execute('INSERT INTO kwarg VALUES(?, ?, ?)', (name, now, value))
+        self._execute('INSERT INTO keys VALUES(?, ?, ?)', (name, now, value))
         self._commit()
+
+    def get_key(self, name: str) -> tuple[bytes, datetime]:
+        self._execute('SELECT date, value FROM keys WHERE name = ?', (name,))
+        row = self._cursor.fetchone()
+        if row is None:
+            raise KeyError(name)
+        date, value = row
+        date = datetime.fromtimestamp(date)
+        return value, date
 
     ##############################################
 
@@ -117,11 +137,13 @@ class SqlitePyPICache:
         if row is None:
             return None
         entry_date, data = row
-        entry_date = datetime.datetime.fromisoformat(entry_date)
+        entry_date = datetime.fromisoformat(entry_date)
         data = orjson.loads(data)
         return ProjectMetadata(**data)
 
-        # # cursor.execute("SELECT * FROM projects_fts WHERE projects_fts MATCH 'cookie'")
-        # cursor.execute("SELECT * FROM projects_fts WHERE description MATCH 'cookie'")
-        # row = cursor.fetchone()
-        # console.print(row)
+    ##############################################
+
+    # cursor.execute("SELECT * FROM projects_fts WHERE projects_fts MATCH 'cookie'")
+    # cursor.execute("SELECT * FROM projects_fts WHERE description MATCH 'cookie'")
+    # row = cursor.fetchone()
+    # console.print(row)

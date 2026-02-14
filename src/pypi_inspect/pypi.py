@@ -23,14 +23,23 @@ __all__ = ['PyPI', 'ProjectError']
 from dataclasses import dataclass
 from pathlib import Path
 from pprint import pprint
-from typing import Iterator, Generator
+from typing import Iterator, Generator, TYPE_CHECKING
 import dataclasses
+import datetime
 import json
 
 import orjson
 import requests
 
+import lz4.block
+import lz4.frame
+
+from .compression_helper import AttributeMap
 from .dataclass_helper import DataclassMixin
+from .pypi_data import trove_classifiers
+
+if TYPE_CHECKING:
+    from .cache import SqlitePyPICache
 
 ####################################################################################################
 
@@ -86,40 +95,40 @@ class ProjectMetadata(DataclassMixin):
     yanked: bool
     yanked_reason: str
 
-    URL_ATTRIBUTES = ['home_page']   # completed after class definition
+    ATTRIBUTES_MAP = AttributeMap({
+        "author": 1,
+        "author_email": 2,
+        "bugtrack_url": 3,
+        "classifiers": 4,
+        "description": 5,
+        "description_content_type": 6,
+        "docs_url": 7,
+        "download_url": 8,
+        "downloads": 9,
+        "dynamic": 10,
+        "home_page": 11,
+        "keywords": 12,
+        "license": 13,
+        "license_expression": 14,
+        "license_files": 15,
+        "maintainer": 16,
+        "maintainer_email": 17,
+        "name": 18,
+        "package_url": 19,
+        "platform": 20,
+        "project_url": 21,
+        "project_urls": 22,
+        "provides_extra": 23,
+        "release_url": 24,
+        "requires_dist": 25,
+        "requires_python": 26,
+        "summary": 27,
+        "version": 28,
+        "yanked": 29,
+        "yanked_reason": 30,
+    })
 
-    ATTRIBUTES_MAP = {
-        b"author": 1,
-        b"author_email": 2,
-        b"bugtrack_url": 3,
-        b"classifiers": 4,
-        b"description": 5,
-        b"description_content_type": 6,
-        b"docs_url": 7,
-        b"download_url": 8,
-        b"downloads": 9,
-        b"dynamic": 10,
-        b"home_page": 11,
-        b"keywords": 12,
-        b"license": 13,
-        b"license_expression": 14,
-        b"license_files": 15,
-        b"maintainer": 16,
-        b"maintainer_email": 17,
-        b"name": 18,
-        b"package_url": 19,
-        b"platform": 20,
-        b"project_url": 21,
-        b"project_urls": 22,
-        b"provides_extra": 23,
-        b"release_url": 24,
-        b"requires_dist": 25,
-        b"requires_python": 26,
-        b"summary": 27,
-        b"version": 28,
-        b"yanked": 29,
-        b"yanked_reason": 30,
-    }
+    URL_ATTRIBUTES = ['home_page']   # completed after class definition
 
     ##############################################
 
@@ -137,6 +146,10 @@ class ProjectMetadata(DataclassMixin):
                 urls[url] = attribute.replace('_url', '')
         return {title: url for url, title in urls.items()}
 
+    @property
+    def description_length(self) -> int:
+        return len(self.description)
+
     ##############################################
 
     @property
@@ -152,13 +165,44 @@ class ProjectMetadata(DataclassMixin):
 
     ##############################################
 
-    @property
     def __to_ojson__(self) -> bytes:
         # replace keys by id
         # replace classifiers by id
         # remove url protocol http[s]://
         # licence field !
-        pass
+        # description field can contains information which are not useful to describe the project
+        #  english words useless for indexing, e.g. "the" ...
+        #  duplicated urls
+        #  API / usage doc
+        #  sections like Installation / Testing / Code of Conduct / Call for Contributions
+
+        def on_url(value: str) -> str:
+            for _ in ('https://', 'https//'):
+                if value.startswith(_):
+                    return value[len(_):]
+            return value
+
+        d = {}
+        for name, id in self.ATTRIBUTES_MAP:
+            value = getattr(self, name)
+            # value is False, '', [], {}, None
+            if not value:
+                continue
+            match name:
+                case 'classifiers':
+                    value = '\n'.join(str(trove_classifiers.id(_)) for _ in value)
+                case 'project_urls':
+                    value = {key: on_url(_) for key, _ in value.items()}
+            if name in self.URL_ATTRIBUTES:
+                value = on_url(value)
+            d[str(id)] = value
+        print(self.description_length)
+        _ = orjson.dumps(d)
+        print(len(_))
+        # _ = lz4.block.compress(_)
+        _ = lz4.frame.compress(_)
+        print(len(_))
+        return _
 
 # Complete
 ProjectMetadata.URL_ATTRIBUTES += [_.name for _ in dataclasses.fields(ProjectMetadata) if _.name.endswith('_url')]
@@ -239,10 +283,28 @@ class PyPI:
 
     ##############################################
 
-    def __init__(self) -> None:
+    def __init__(self, cache: SqlitePyPICache) -> None:
+        self._cache = cache
         self._projects = set()
+        self._projects_date: datetime.datetime | None = None
 
     ##############################################
+
+    @property
+    def projects_date(self) -> datetime.datetime | None:
+        return self._projects_date
+
+    ##############################################
+
+    def __len__(self) -> int:
+        return len(self._projects)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._projects)
+
+    ##############################################
+
+    # Fixme: remove both ???
 
     @classmethod
     def pull_projects_html(cls) -> Generator[str]:
@@ -294,42 +356,23 @@ class PyPI:
     ##############################################
 
     def pull(self) -> None:
+        self._projects_date = datetime.datetime.now(tz=datetime.UTC)
         self._projects = sorted(set(self.pull_projects()))
 
     ##############################################
 
-    def __len__(self) -> int:
-        return len(self._projects)
-
-    def __iter__(self) -> Iterator[str]:
-        return iter(self._projects)
-
-    ##############################################
-
-    def save(self, path: PathStr, overwrite: bool = True) -> None:
-        path = Path(path)
-        data = {
-            # resort
-            'projects': sorted(self._projects),
-        }
-        if not overwrite and path.exists():
-            # raise ValueError()
-            print(f"Error: file exists {path}")
-            return
-        _ = orjson.dumps(data)
-        print(f"Write {path}")
-        # path.write_text(_)
-        path.write_bytes(_)
+    def save(self) -> None:
+        _ = '\n'.join(sorted(self)).encode('ascii')
+        _ = lz4.block.compress(_)
+        self._cache.store_key('pypi/projects', _)
 
     ##############################################
 
-    def load(self, path: PathStr) -> None:
-        path = Path(path)
-        print(f"Load {path}")
-        # _ = path.read_text()
-        _ = path.read_bytes()
-        data = orjson.loads(_)
-        self._projects = data['projects']
+    def load(self) -> None:
+        _, self._projects_date = self._cache.get_key('pypi/projects')
+        _ = lz4.block.decompress(_)
+        _ = _.decode('ascii').split('\n')
+        self._projects = _
 
     ##############################################
 
