@@ -7,7 +7,11 @@
 ####################################################################################################
 
 """This module implements a cache.
+
 """
+
+# PyPY has 750 000 packages at beginning of 2026.
+# It is extremely slow to store 750k rows in sqlite.
 
 ####################################################################################################
 
@@ -46,7 +50,7 @@ class SqlitePyPICache:
     ##############################################
 
     def _execute(self, *args) -> None:
-        self._connection.commit(*args)
+        self._connection.execute(*args)
 
     def _commit(self) -> None:
         self._connection.commit()
@@ -63,6 +67,7 @@ class SqlitePyPICache:
 
         # Fixme: constraints
         CREATE_QUERIES = (
+            'CREATE TABLE IF NOT EXISTS kwarg (name TEXT, date TEXT, value BLOB)',
             'CREATE TABLE IF NOT EXISTS projects (name TEXT, date TEXT, metdata BLOB)',
             'CREATE VIRTUAL TABLE IF NOT EXISTS projects_fts USING fts5(name, description)',
         )
@@ -80,6 +85,13 @@ class SqlitePyPICache:
     @property
     def now(self) -> str:
         return datetime.datetime.now(tz=datetime.UTC).isoformat()
+
+    ##############################################
+
+    def store_key(self, name: str, value: bytes) -> None:
+        now = self.now
+        self._execute('INSERT INTO kwarg VALUES(?, ?, ?)', (name, now, value))
+        self._commit()
 
     ##############################################
 

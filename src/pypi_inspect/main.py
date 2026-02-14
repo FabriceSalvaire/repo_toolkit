@@ -34,6 +34,7 @@ from rich.text import Text
 from rich.theme import Theme
 
 from .console import format_number
+from .timer import TimerCM
 
 ####################################################################################################
 
@@ -133,14 +134,15 @@ class MainPy(SubMain):
         parser_py.add_argument(
             '--cache',
             metavar='path',
+            dest='cache_path',
+            type=Path,
             default=None,
             help='provide an offline PyPI cache'
         )
         parser_py.add_argument(
             '--save-cache',
-            metavar='path',
-            default=None,
-            help='save an offline PyPI cache'
+            action='store_true',
+            help='save the offline PyPI cache'
         )
         parser_py.add_argument(
             '--project',
@@ -183,15 +185,28 @@ class MainPy(SubMain):
     ##############################################
 
     def load_projects(self) -> None:
+        import orjson
+        from .cache import SqlitePyPICache
+
+        self._pypi.load('pypi-cache.json')
+
         args = self.args
-        if args.cache is not None:
-            self._pypi.load(args.cache)
+        if False and args.cache_path is not None:
+            self._pypi.load(args.cache_path)
         else:
-            with self.console.status("[info]Pulling PyPI..."):
-                self._pypi.pull()
+            # with TimerCM() as timer:   # ~ 2 - 3 s
+            #     with self.console.status("[info]Pulling PyPI..."):
+            #         self._pypi.pull()
+            # self.console.print(f"[info]Pulled PyPI in {timer.delta_s:.1f} s")
             if args.save_cache:
-                self.console.print(f"Save {args.save_path}")
-                self._pypi.save(args.save_path)
+                self.console.print(f"Save {args.cache_path}")
+                with TimerCM() as timer:
+                    # self._pypi.save(args.cache_path)   # ~ 100 ms
+                    cache = SqlitePyPICache(args.cache_path)
+                    # _ = orjson.dumps(sorted(self._pypi))
+                    _ = '/'.join(sorted(self._pypi)).encode('ascii')
+                    cache.store_key('pypi_projects', _)
+                    self.console.print(f"[info]Saved PyPI data in {timer.delta_s:.1f} s")
 
         _ = format_number(len(self._pypi))
         now = datetime.datetime.now()

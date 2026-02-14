@@ -66,8 +66,8 @@ class ProjectMetadata(DataclassMixin):
     dynamic: str
     home_page: str
     keywords: tuple['str']
-    license: str   # SPDX license expression
-    license_expression: str
+    license: str   # can be a license text
+    license_expression: str   # SPDX
     license_files: str
     # maintainers is [{name:, email:}]
     maintainer: str
@@ -87,6 +87,39 @@ class ProjectMetadata(DataclassMixin):
     yanked_reason: str
 
     URL_ATTRIBUTES = ['home_page']   # completed after class definition
+
+    ATTRIBUTES_MAP = {
+        b"author": 1,
+        b"author_email": 2,
+        b"bugtrack_url": 3,
+        b"classifiers": 4,
+        b"description": 5,
+        b"description_content_type": 6,
+        b"docs_url": 7,
+        b"download_url": 8,
+        b"downloads": 9,
+        b"dynamic": 10,
+        b"home_page": 11,
+        b"keywords": 12,
+        b"license": 13,
+        b"license_expression": 14,
+        b"license_files": 15,
+        b"maintainer": 16,
+        b"maintainer_email": 17,
+        b"name": 18,
+        b"package_url": 19,
+        b"platform": 20,
+        b"project_url": 21,
+        b"project_urls": 22,
+        b"provides_extra": 23,
+        b"release_url": 24,
+        b"requires_dist": 25,
+        b"requires_python": 26,
+        b"summary": 27,
+        b"version": 28,
+        b"yanked": 29,
+        b"yanked_reason": 30,
+    }
 
     ##############################################
 
@@ -117,6 +150,15 @@ class ProjectMetadata(DataclassMixin):
                 return True
         return False
 
+    ##############################################
+
+    @property
+    def __to_ojson__(self) -> bytes:
+        # replace keys by id
+        # replace classifiers by id
+        # remove url protocol http[s]://
+        # licence field !
+        pass
 
 # Complete
 ProjectMetadata.URL_ATTRIBUTES += [_.name for _ in dataclasses.fields(ProjectMetadata) if _.name.endswith('_url')]
@@ -127,39 +169,6 @@ class Project:
 
     # releases version -> list[dict]
     # vulnerabilities ???
-
-    INFO_FIELDS = (
-        'author',
-        'author_email',
-        'bugtrack_url',
-        'classifiers',
-        'description',
-        'description_content_type',
-        'docs_url',
-        'download_url',
-        'downloads',
-        'dynamic',
-        'home_page',
-        'keywords',
-        'license',
-        'license_expression',
-        'license_files',
-        'maintainer',
-        'maintainer_email',
-        'name',
-        'package_url',
-        'platform',
-        'project_url',
-        'project_urls',
-        'provides_extra',
-        'release_url',
-        'requires_dist',
-        'requires_python',
-        'summary',
-        'version',
-        'yanked',
-        'yanked_reason',
-    )
 
     URLS_FIELDS = (
         'comment_text',
@@ -262,6 +271,12 @@ class PyPI:
     ##############################################
 
     def pull_project(self, name: str) -> Project:
+        # Fixme: requests.exceptions.ConnectionError:
+        #   HTTPSConnectionPool(host='pypi.org', port=443):
+        #   Max retries exceeded with url: /simple
+        #   (Caused by NameResolutionError("HTTPSConnection(host='pypi.org', port=443):
+        #   Failed to resolve 'pypi.org' ([Errno -3] Temporaryfailure in name resolution)"))
+
         # req = requests.get(
         #     f'{self.SIMPLE_URL}/{name}',
         #     headers={'Accept': 'application/vnd.pypi.simple.v1+json'},
@@ -303,14 +318,16 @@ class PyPI:
             return
         _ = orjson.dumps(data)
         print(f"Write {path}")
-        path.write_text(_)
+        # path.write_text(_)
+        path.write_bytes(_)
 
     ##############################################
 
     def load(self, path: PathStr) -> None:
         path = Path(path)
         print(f"Load {path}")
-        _ = path.read_text()
+        # _ = path.read_text()
+        _ = path.read_bytes()
         data = orjson.loads(_)
         self._projects = data['projects']
 
